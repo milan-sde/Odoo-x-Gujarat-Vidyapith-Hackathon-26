@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { AppRole } from "@/types/auth";
-import { supabase } from "@/integrations/supabase/client";
 
 export interface AuthUser {
   id: string;
@@ -28,73 +27,77 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 const STORAGE_KEY = "pixel_perfect_auth_user";
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const persistUser = useCallback((u: AuthUser) => {
+    setUser(u);
+    setSession({ user: { id: u.id, email: u.email } });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(u));
+    window.dispatchEvent(new CustomEvent("fleet-auth-change"));
+  }, []);
+
   useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
-      setSession(initialSession);
-      if (initialSession?.user) {
-        setUser({
-          id: initialSession.user.id,
-          email: initialSession.user.email || "",
-          name: initialSession.user.user_metadata?.name || initialSession.user.email?.split("@")[0] || "User",
-          role: initialSession.user.user_metadata?.role || "manager",
-        });
+    const savedUser = localStorage.getItem(STORAGE_KEY);
+    if (savedUser) {
+      try {
+        const parsedUser = JSON.parse(savedUser);
+        setUser(parsedUser);
+        setSession({ user: { id: parsedUser.id, email: parsedUser.email } });
+      } catch (e) {
+        console.error("Failed to parse saved user", e);
       }
-      setLoading(false);
-    });
+    }
+    setLoading(false);
+  }, [persistUser]);
 
-    // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-      if (newSession?.user) {
-        setUser({
-          id: newSession.user.id,
-          email: newSession.user.email || "",
-          name: newSession.user.user_metadata?.name || newSession.user.email?.split("@")[0] || "User",
-          role: newSession.user.user_metadata?.role || "manager",
+  const signUp = useCallback(
+    async (email: string, password: string, name: string, role: AppRole) => {
+      try {
+        const response = await fetch(`${API_URL}/api/signup`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password, name, role }),
         });
-      } else {
-        setUser(null);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Sign up failed");
+        const newUser: AuthUser = data.user;
+        persistUser(newUser);
+        return { error: null };
+      } catch (error: any) {
+        return { error: error.message };
       }
-    });
+    },
+    [persistUser]
+  );
 
-    return () => subscription.unsubscribe();
-  }, []);
-
-  const signUp = useCallback(async (email: string, password: string, name: string, role: AppRole) => {
-    try {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: { name, role },
-        },
-      });
-      if (error) throw error;
-      return { error: null };
-    } catch (error: any) {
-      return { error: error.message };
-    }
-  }, []);
-
-  const signIn = useCallback(async (email: string, password: string) => {
-    try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      return { error: null };
-    } catch (error: any) {
-      return { error: error.message };
-    }
-  }, []);
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      try {
+        const response = await fetch(`${API_URL}/api/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Login failed");
+        persistUser(data.user);
+        return { error: null };
+      } catch (error: any) {
+        return { error: error.message };
+      }
+    },
+    [persistUser]
+  );
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
+    setUser(null);
+    setSession(null);
+    localStorage.removeItem(STORAGE_KEY);
   }, []);
 
   return (

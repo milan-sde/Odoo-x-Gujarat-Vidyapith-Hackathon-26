@@ -1,8 +1,8 @@
-export type AppRole = "manager" | "dispatcher" | "safety_officer" | "financial_analyst";
+export type AppRole = 'Fleet Manager' | 'Dispatcher' | 'Safety Officer' | 'Financial Analyst';
 
 export const ROLE_LABELS: Record<AppRole, string> = {
-    manager: "Manager",
-    dispatcher: "Dispatcher",
-    safety_officer: "Safety Officer",
-    financial_analyst: "Financial Analyst",
+    'Fleet Manager': "Fleet Manager",
+    'Dispatcher': "Dispatcher",
+    'Safety Officer': "Safety Officer",
+    'Financial Analyst': "Financial Analyst",
 };

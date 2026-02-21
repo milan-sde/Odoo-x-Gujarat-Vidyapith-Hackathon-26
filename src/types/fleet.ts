@@ -44,6 +44,8 @@ export interface Trip {
   createdAt: string;
   dispatchedAt?: string;
   completedAt?: string;
+  odometerAtStart?: number;
+  odometerAtEnd?: number;
 }
 
 export interface MaintenanceLog {
@@ -53,6 +55,7 @@ export interface MaintenanceLog {
   date: string;
   cost: number;
   notes: string;
+  completedAt?: string | null; // null = still in progress
 }
 
 export interface FuelEntry {

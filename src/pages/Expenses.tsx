@@ -10,16 +10,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Plus, Search, SlidersHorizontal, ArrowUpDown, Group, Fuel, Wrench, DollarSign } from "lucide-react";
+import { RoleGuard } from "@/components/auth/RoleGuard";
+import { StatusPill } from "@/components/ui-custom/StatusPill";
 import type { ExpenseStatus } from "@/types/fleet";
 
-const statusColor: Record<ExpenseStatus, string> = {
-  Pending: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border-yellow-500/30",
-  Approved: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
-  Done: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
-};
+// Status colors managed by StatusPill component
 
 export default function ExpensesPage() {
-  const { expenses, addExpense, trips, drivers, vehicles, maintenanceLogs, fuelEntries } = useFleet();
+  const { expenses, addExpense, trips, drivers, vehicles, maintenanceLogs, fuelEntries, addFuelEntry } = useFleet();
 
   // Search, filter, sort
   const [search, setSearch] = useState("");
@@ -27,12 +25,20 @@ export default function ExpensesPage() {
   const [sortKey, setSortKey] = useState<string>("tripId");
   const [sortAsc, setSortAsc] = useState(true);
 
-  // Dialog
+  // Expense dialog
   const [dialogOpen, setDialogOpen] = useState(false);
   const [tripId, setTripId] = useState("");
   const [driverId, setDriverId] = useState("");
   const [fuelExpense, setFuelExpense] = useState<number | "">("");
   const [miscExpense, setMiscExpense] = useState<number | "">("");
+
+  // Fuel log dialog
+  const [fuelDialogOpen, setFuelDialogOpen] = useState(false);
+  const [fuelVehicleId, setFuelVehicleId] = useState("");
+  const [liters, setLiters] = useState<number | "">("");
+  const [fuelCost, setFuelCost] = useState<number | "">("");
+  const [fuelDate, setFuelDate] = useState("");
+  const [fuelOdometer, setFuelOdometer] = useState<number | "">("");
 
   const getDriverName = (id: string) => drivers.find((d) => d.id === id)?.name ?? id;
   const getVehicleName = (id: string) => {
@@ -120,6 +126,19 @@ export default function ExpensesPage() {
     resetForm();
   };
 
+  const handleFuelSave = () => {
+    if (!fuelVehicleId || !liters || !fuelCost || !fuelDate || fuelOdometer === "") return;
+    addFuelEntry({
+      vehicleId: fuelVehicleId,
+      liters: Number(liters),
+      cost: Number(fuelCost),
+      date: fuelDate,
+      odometer: Number(fuelOdometer),
+    });
+    setFuelDialogOpen(false);
+    setFuelVehicleId(""); setLiters(""); setFuelCost(""); setFuelDate(""); setFuelOdometer("");
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -170,8 +189,49 @@ export default function ExpensesPage() {
             </DropdownMenu>
           </div>
         </div>
-        <div className="flex justify-end">
-          <Button onClick={openAdd}><Plus className="h-4 w-4 mr-1" />Add an Expense</Button>
+        <RoleGuard allowedRoles={['Financial Analyst']}>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => { setFuelVehicleId(""); setLiters(""); setFuelCost(""); setFuelDate(""); setFuelOdometer(""); setFuelDialogOpen(true); }}>
+              <Fuel className="h-4 w-4 mr-1" />Add Fuel Log
+            </Button>
+            <Button onClick={openAdd}><Plus className="h-4 w-4 mr-1" />Add an Expense</Button>
+          </div>
+        </RoleGuard>
+      </div>
+
+      {/* Fuel Log Table (Liters, Cost, Date per vehicle) */}
+      <div className="space-y-2">
+        <h2 className="text-lg font-semibold">Fuel Logs (Liters, Cost, Date)</h2>
+        <div className="rounded-lg border bg-card overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-12">NO</TableHead>
+                <TableHead>Vehicle</TableHead>
+                <TableHead>Liters</TableHead>
+                <TableHead>Cost</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead>Odometer</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {fuelEntries.slice().sort((a, b) => b.date.localeCompare(a.date)).map((f, idx) => (
+                <TableRow key={f.id}>
+                  <TableCell className="font-medium text-muted-foreground">{idx + 1}</TableCell>
+                  <TableCell>{getVehicleName(f.vehicleId)}</TableCell>
+                  <TableCell>{f.liters}</TableCell>
+                  <TableCell>{f.cost.toLocaleString()}</TableCell>
+                  <TableCell>{f.date}</TableCell>
+                  <TableCell>{f.odometer?.toLocaleString() ?? "—"}</TableCell>
+                </TableRow>
+              ))}
+              {fuelEntries.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center text-muted-foreground py-6">No fuel logs yet. Add a fuel log to track liters, cost, and date per vehicle.</TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
         </div>
       </div>
 
@@ -199,7 +259,11 @@ export default function ExpensesPage() {
                 <TableCell>{exp.fuelExpense.toLocaleString()}</TableCell>
                 <TableCell>{exp.miscExpense.toLocaleString()}</TableCell>
                 <TableCell>
-                  <Badge variant="outline" className={statusColor[exp.status]}>{exp.status}</Badge>
+                  <StatusPill status={exp.status} variantMap={{
+                    'Pending': 'bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border-yellow-500/30',
+                    'Approved': 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30',
+                    'Done': 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+                  }} />
                 </TableCell>
               </TableRow>
             ))}
@@ -214,9 +278,9 @@ export default function ExpensesPage() {
         </Table>
       </div>
 
-      {/* Per-Vehicle Cost Summary */}
+      {/* Per-Vehicle Cost Summary — Total Operational Cost (Fuel + Maintenance) per Vehicle ID */}
       <div className="space-y-3">
-        <h2 className="text-lg font-semibold">Cost per Vehicle</h2>
+        <h2 className="text-lg font-semibold">Total Operational Cost per Vehicle (Fuel + Maintenance)</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {vehicleCostSummary.map((entry) => {
             const total = entry.fuelCost + entry.repairCost;
@@ -288,6 +352,46 @@ export default function ExpensesPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
             <Button onClick={handleSave}>Create</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* New Fuel Log Dialog — Record Liters, Cost, Date */}
+      <Dialog open={fuelDialogOpen} onOpenChange={setFuelDialogOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>New Fuel Log</DialogTitle></DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Vehicle:</Label>
+              <Select value={fuelVehicleId} onValueChange={setFuelVehicleId}>
+                <SelectTrigger><SelectValue placeholder="Select vehicle" /></SelectTrigger>
+                <SelectContent>
+                  {vehicles.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>{getVehicleName(v.id)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Liters:</Label>
+              <Input type="number" min={0} step={0.1} placeholder="Liters" value={liters} onChange={(e) => setLiters(e.target.value === "" ? "" : Number(e.target.value))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Cost:</Label>
+              <Input type="number" min={0} placeholder="Cost" value={fuelCost} onChange={(e) => setFuelCost(e.target.value === "" ? "" : Number(e.target.value))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Date:</Label>
+              <Input type="date" value={fuelDate} onChange={(e) => setFuelDate(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Odometer (km):</Label>
+              <Input type="number" min={0} placeholder="Odometer reading" value={fuelOdometer} onChange={(e) => setFuelOdometer(e.target.value === "" ? "" : Number(e.target.value))} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFuelDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleFuelSave}>Create</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

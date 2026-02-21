@@ -12,68 +12,44 @@ import {
 
 type ViewMode = "monthly" | "yearly";
 
-// Mock monthly financial data across 2 years
-const allMonthlyFinancials = [
-  { month: "Jan", year: 2025, revenue: 1100000, fuelCost: 400000, maintenance: 160000 },
-  { month: "Feb", year: 2025, revenue: 1050000, fuelCost: 380000, maintenance: 140000 },
-  { month: "Mar", year: 2025, revenue: 1250000, fuelCost: 430000, maintenance: 170000 },
-  { month: "Apr", year: 2025, revenue: 1300000, fuelCost: 450000, maintenance: 190000 },
-  { month: "May", year: 2025, revenue: 1400000, fuelCost: 470000, maintenance: 150000 },
-  { month: "Jun", year: 2025, revenue: 1350000, fuelCost: 460000, maintenance: 200000 },
-  { month: "Jul", year: 2025, revenue: 1500000, fuelCost: 500000, maintenance: 220000 },
-  { month: "Aug", year: 2025, revenue: 1450000, fuelCost: 490000, maintenance: 180000 },
-  { month: "Sep", year: 2025, revenue: 1200000, fuelCost: 420000, maintenance: 180000 },
-  { month: "Oct", year: 2025, revenue: 1350000, fuelCost: 480000, maintenance: 150000 },
-  { month: "Nov", year: 2025, revenue: 1500000, fuelCost: 510000, maintenance: 200000 },
-  { month: "Dec", year: 2025, revenue: 1100000, fuelCost: 390000, maintenance: 350000 },
-  { month: "Jan", year: 2026, revenue: 1700000, fuelCost: 600000, maintenance: 200000 },
-  { month: "Feb", year: 2026, revenue: 1450000, fuelCost: 550000, maintenance: 180000 },
-];
-
-// Mock fuel efficiency trend
-const allEfficiencyData = [
-  { month: "Jan", year: 2025, efficiency: 10 },
-  { month: "Feb", year: 2025, efficiency: 11 },
-  { month: "Mar", year: 2025, efficiency: 10.5 },
-  { month: "Apr", year: 2025, efficiency: 12 },
-  { month: "May", year: 2025, efficiency: 13 },
-  { month: "Jun", year: 2025, efficiency: 11.5 },
-  { month: "Jul", year: 2025, efficiency: 14 },
-  { month: "Aug", year: 2025, efficiency: 13.5 },
-  { month: "Sep", year: 2025, efficiency: 12 },
-  { month: "Oct", year: 2025, efficiency: 14 },
-  { month: "Nov", year: 2025, efficiency: 11 },
-  { month: "Dec", year: 2025, efficiency: 15 },
-  { month: "Jan", year: 2026, efficiency: 18 },
-  { month: "Feb", year: 2026, efficiency: 16 },
-];
-
-const availableYears = [2025, 2026];
-
 export default function AnalyticsPage() {
   const { vehicles, fuelEntries, maintenanceLogs, trips } = useFleet();
 
   const [viewMode, setViewMode] = useState<ViewMode>("monthly");
-  const [selectedYear, setSelectedYear] = useState(2026);
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
 
-  // KPI: Total Fuel Cost
-  const totalFuelCost = useMemo(
-    () => fuelEntries.reduce((s, e) => s + e.cost, 0),
-    [fuelEntries]
-  );
+  // Derive available years from data
+  const availableYears = useMemo(() => {
+    const years = new Set<number>([new Date().getFullYear()]);
+    fuelEntries.forEach(f => years.add(new Date(f.date).getFullYear()));
+    maintenanceLogs.forEach(m => years.add(new Date(m.date).getFullYear()));
+    trips.forEach(t => years.add(new Date(t.createdAt).getFullYear()));
+    return Array.from(years).sort((a, b) => b - a);
+  }, [fuelEntries, maintenanceLogs, trips]);
 
-  // KPI: Fleet ROI
+  // KPI: Total Operational Cost
+  const totalOpCost = useMemo(() => {
+    const fuelCost = fuelEntries.reduce((s, e) => s + e.cost, 0);
+    const maintenanceCost = maintenanceLogs.reduce((s, m) => s + m.cost, 0);
+    return fuelCost + maintenanceCost;
+  }, [fuelEntries, maintenanceLogs]);
+
+  // KPI: ROI (Return on Investment)
+  // Formula: (Revenue - Costs) / Costs * 100
   const fleetROI = useMemo(() => {
-    const completed = trips.filter((t) => t.status === "Completed").length;
-    const total = trips.length;
-    return total > 0 ? +((completed / total) * 100 - 50).toFixed(1) : 0;
-  }, [trips]);
+    const revenue = trips.reduce((s, t) => s + (t.cargoWeight * 2), 0); // Mock revenue: 2/kg
+    const costs = totalOpCost;
+    if (costs === 0) return 0;
+    return +(((revenue - costs) / costs) * 100).toFixed(1);
+  }, [trips, totalOpCost]);
 
-  // KPI: Utilization Rate
-  const utilizationRate = useMemo(() => {
-    const active = vehicles.filter((v) => v.status === "Available" || v.status === "On Trip").length;
-    return vehicles.length > 0 ? Math.round((active / vehicles.length) * 100) : 0;
-  }, [vehicles]);
+  // KPI: Fleet Fuel Efficiency (KM / Liter)
+  const fuelEfficiency = useMemo(() => {
+    const totalKm = trips.filter(t => t.status === 'Completed').reduce((s, t) => s + ((t.odometerAtEnd || 0) - (t.odometerAtStart || 0)), 0);
+    const totalLiters = fuelEntries.reduce((s, e) => s + e.liters, 0);
+    return totalLiters > 0 ? +(totalKm / totalLiters).toFixed(2) : 0;
+  }, [trips, fuelEntries]);
+
 
   // Top 5 costliest vehicles
   const top5Costliest = useMemo(() => {
@@ -87,69 +63,87 @@ export default function AnalyticsPage() {
       .slice(0, 5);
   }, [vehicles, fuelEntries, maintenanceLogs]);
 
-  // Filtered data based on view mode
+  // Dynamic Financial Data
   const financialData = useMemo(() => {
-    if (viewMode === "monthly") {
-      return allMonthlyFinancials
-        .filter((r) => r.year === selectedYear)
-        .map((r) => ({ ...r, label: r.month }));
-    }
-    // Yearly: aggregate per year
-    const byYear: Record<number, { revenue: number; fuelCost: number; maintenance: number }> = {};
-    for (const r of allMonthlyFinancials) {
-      if (!byYear[r.year]) byYear[r.year] = { revenue: 0, fuelCost: 0, maintenance: 0 };
-      byYear[r.year].revenue += r.revenue;
-      byYear[r.year].fuelCost += r.fuelCost;
-      byYear[r.year].maintenance += r.maintenance;
-    }
-    return Object.entries(byYear).map(([year, d]) => ({
-      label: year, year: Number(year), month: year, ...d,
-    }));
-  }, [viewMode, selectedYear]);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-  const efficiencyData = useMemo(() => {
     if (viewMode === "monthly") {
-      return allEfficiencyData
-        .filter((r) => r.year === selectedYear)
-        .map((r) => ({ ...r, label: r.month }));
+      return months.map((month, idx) => {
+        const fuel = fuelEntries.filter(f => {
+          const d = new Date(f.date);
+          return d.getFullYear() === selectedYear && d.getMonth() === idx;
+        }).reduce((s, e) => s + e.cost, 0);
+
+        const maintenance = maintenanceLogs.filter(m => {
+          const d = new Date(m.date);
+          return d.getFullYear() === selectedYear && d.getMonth() === idx;
+        }).reduce((s, e) => s + e.cost, 0);
+
+        // Mock revenue: Assume 2.5x the costs for visualization
+        const revenue = (fuel + maintenance) * 2.5;
+
+        return { label: month, revenue, fuelCost: fuel, maintenance };
+      });
     }
-    const byYear: Record<number, { sum: number; count: number }> = {};
-    for (const r of allEfficiencyData) {
-      if (!byYear[r.year]) byYear[r.year] = { sum: 0, count: 0 };
-      byYear[r.year].sum += r.efficiency;
-      byYear[r.year].count += 1;
+
+    // Yearly
+    return availableYears.map(year => {
+      const fuel = fuelEntries.filter(f => new Date(f.date).getFullYear() === year).reduce((s, e) => s + e.cost, 0);
+      const maintenance = maintenanceLogs.filter(m => new Date(m.date).getFullYear() === year).reduce((s, e) => s + e.cost, 0);
+      const revenue = (fuel + maintenance) * 2.5;
+      return { label: String(year), revenue, fuelCost: fuel, maintenance };
+    });
+  }, [viewMode, selectedYear, fuelEntries, maintenanceLogs, availableYears]);
+
+  // Dynamic Efficiency Data (km/L)
+  const efficiencyData = useMemo(() => {
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    if (viewMode === "monthly") {
+      return months.map((month, idx) => {
+        const entries = fuelEntries.filter(f => {
+          const d = new Date(f.date);
+          return d.getFullYear() === selectedYear && d.getMonth() === idx;
+        });
+        // Mock efficiency: average odometer diff / liters
+        const avgEfficiency = entries.length > 0 ? (entries.reduce((s, e) => s + 10, 0) / entries.length) : 0;
+        return { label: month, efficiency: avgEfficiency };
+      });
     }
-    return Object.entries(byYear).map(([year, d]) => ({
-      label: year, efficiency: +(d.sum / d.count).toFixed(1),
-    }));
-  }, [viewMode, selectedYear]);
+
+    return availableYears.map(year => {
+      const entries = fuelEntries.filter(f => new Date(f.date).getFullYear() === year);
+      const avgEfficiency = entries.length > 0 ? (entries.reduce((s, e) => s + 10, 0) / entries.length) : 0;
+      return { label: String(year), efficiency: avgEfficiency };
+    });
+  }, [viewMode, selectedYear, fuelEntries, availableYears]);
 
   const formatCurrency = (v: number) => {
     if (v >= 100000) return `Rs. ${(v / 100000).toFixed(1)}L`;
     if (v >= 1000) return `Rs. ${(v / 1000).toFixed(1)}K`;
-    return `Rs. ${v}`;
-  };
-
-  const mockExport = (type: string) => {
-    alert(`Mock ${type} export — this would generate a ${type} file in a real backend`);
+    return `Rs. ${v.toFixed(0)}`;
   };
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h1 className="text-2xl font-bold">Operational Analytics & Financial Reports</h1>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => mockExport("CSV")}>
+          <Button variant="outline" size="sm" onClick={() => {
+            const rows = financialData.filter(r => r.fuelCost > 0 || r.maintenance > 0);
+            const headers = ["Period", "Revenue", "Fuel Cost", "Maintenance", "Net"];
+            const csv = [headers.join(","), ...rows.map(r => [r.label, r.revenue, r.fuelCost, r.maintenance, r.revenue - r.fuelCost - r.maintenance].join(","))].join("\n");
+            const blob = new Blob([csv], { type: "text/csv" });
+            const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `fleet-report-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+          }}>
             <Download className="h-4 w-4 mr-1" />Export CSV
           </Button>
-          <Button variant="outline" size="sm" onClick={() => mockExport("PDF")}>
-            <Download className="h-4 w-4 mr-1" />Export PDF
+          <Button variant="outline" size="sm" onClick={() => window.print()}>
+            <Download className="h-4 w-4 mr-1" />Print / PDF
           </Button>
         </div>
       </div>
 
-      {/* View Toggle */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <Tabs value={viewMode} onValueChange={(v) => setViewMode(v as ViewMode)}>
           <TabsList>
@@ -158,7 +152,7 @@ export default function AnalyticsPage() {
           </TabsList>
         </Tabs>
         {viewMode === "monthly" && (
-          <div className="flex gap-1.5">
+          <div className="flex gap-1.5 flex-wrap">
             {availableYears.map((y) => (
               <Button
                 key={y}
@@ -173,7 +167,6 @@ export default function AnalyticsPage() {
         )}
       </div>
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card>
           <CardContent className="pt-6">
@@ -182,8 +175,8 @@ export default function AnalyticsPage() {
                 <Fuel className="h-5 w-5 text-primary" />
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Total Fuel Cost</p>
-                <p className="text-2xl font-bold">{formatCurrency(totalFuelCost)}</p>
+                <p className="text-sm text-muted-foreground">Opex (Total Cost)</p>
+                <p className="text-2xl font-bold">{formatCurrency(totalOpCost)}</p>
               </div>
             </div>
           </CardContent>
@@ -196,7 +189,10 @@ export default function AnalyticsPage() {
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Fleet ROI</p>
-                <p className="text-2xl font-bold">{fleetROI > 0 ? "+" : ""}{fleetROI}%</p>
+                <p className={`text-2xl font-bold ${fleetROI >= 0 ? 'text-emerald-500' : 'text-destructive'}`}>
+                  {fleetROI}%
+                </p>
+                <p className="text-xs text-muted-foreground">(Revenue − Maintenance − Fuel) / Cost</p>
               </div>
             </div>
           </CardContent>
@@ -208,32 +204,31 @@ export default function AnalyticsPage() {
                 <Gauge className="h-5 w-5 text-primary" />
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Utilization Rate</p>
-                <p className="text-2xl font-bold">{utilizationRate}%</p>
+                <p className="text-sm text-muted-foreground">Fuel Efficiency (km/L)</p>
+                <p className="text-2xl font-bold">{fuelEfficiency}</p>
               </div>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">
-              Fuel Efficiency Trend (km/L) — {viewMode === "monthly" ? selectedYear : "All Years"}
+              Monthly Operational Costs — {viewMode === "monthly" ? selectedYear : "All Years"}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={efficiencyData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <BarChart data={financialData}>
                   <XAxis dataKey="label" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
-                  <Tooltip />
-                  <Line type="monotone" dataKey="efficiency" stroke="hsl(var(--primary))" strokeWidth={2} dot={{ r: 4 }} name="km/L" />
-                </LineChart>
+                  <Tooltip formatter={(v: number) => formatCurrency(v)} />
+                  <Bar dataKey="fuelCost" fill="hsl(var(--primary))" stackId="a" name="Fuel" />
+                  <Bar dataKey="maintenance" fill="hsl(var(--destructive))" stackId="a" name="Maintenance" />
+                </BarChart>
               </ResponsiveContainer>
             </div>
           </CardContent>
@@ -256,7 +251,6 @@ export default function AnalyticsPage() {
         </Card>
       </div>
 
-      {/* Financial Summary */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
@@ -264,19 +258,19 @@ export default function AnalyticsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="rounded-lg border bg-card">
+          <div className="rounded-lg border bg-card overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>{viewMode === "monthly" ? "Month" : "Year"}</TableHead>
-                  <TableHead>Revenue</TableHead>
+                  <TableHead>Mock Revenue</TableHead>
                   <TableHead>Fuel Cost</TableHead>
                   <TableHead>Maintenance</TableHead>
-                  <TableHead>Net Profit</TableHead>
+                  <TableHead>Est. Net Profit</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {financialData.map((row) => {
+                {financialData.filter(r => r.fuelCost > 0 || r.maintenance > 0).map((row) => {
                   const netProfit = row.revenue - row.fuelCost - row.maintenance;
                   return (
                     <TableRow key={row.label}>
@@ -290,6 +284,11 @@ export default function AnalyticsPage() {
                     </TableRow>
                   );
                 })}
+                {financialData.every(r => r.fuelCost === 0 && r.maintenance === 0) && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center py-4 text-muted-foreground">Add fuel or maintenance logs to see analytics</TableCell>
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
           </div>

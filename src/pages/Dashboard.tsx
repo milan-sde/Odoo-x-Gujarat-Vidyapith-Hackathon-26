@@ -16,17 +16,28 @@ export default function Dashboard() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("All");
   const [statusFilter, setStatusFilter] = useState<string>("All");
+  const [regionFilter, setRegionFilter] = useState<string>("All");
   const [sortBy, setSortBy] = useState<string>("newest");
 
   const filtered = vehicles.filter((v) => {
     if (typeFilter !== "All" && v.type !== typeFilter) return false;
     if (statusFilter !== "All" && v.status !== statusFilter) return false;
+    if (regionFilter !== "All" && (v.region || "") !== regionFilter) return false;
     return true;
   });
+
+  const regions = useMemo(() => {
+    const set = new Set(vehicles.map((v) => v.region || "").filter(Boolean));
+    return Array.from(set).sort();
+  }, [vehicles]);
 
   const activeFleet = filtered.filter((v) => v.status === "On Trip").length;
   const maintenanceAlerts = filtered.filter((v) => v.status === "In Shop").length;
   const pendingCargo = trips.filter((t) => t.status === "Draft").length;
+  const totalActiveFleet = filtered.filter((v) => v.status !== "Retired").length;
+  const utilizationRate = totalActiveFleet > 0
+    ? Math.round((activeFleet / totalActiveFleet) * 100)
+    : 0;
 
   const filteredTrips = useMemo(() => {
     let result = [...trips];
@@ -107,6 +118,20 @@ export default function Dashboard() {
               ))}
             </SelectContent>
           </Select>
+          {regions.length > 0 && (
+            <Select value={regionFilter} onValueChange={setRegionFilter}>
+              <SelectTrigger className="w-[120px]">
+                <Filter className="h-3.5 w-3.5 mr-1.5" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="All">All Regions</SelectItem>
+                {regions.map((r) => (
+                  <SelectItem key={r} value={r}>{r}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Select value={sortBy} onValueChange={setSortBy}>
             <SelectTrigger className="w-[120px]">
               <ArrowUpDown className="h-3.5 w-3.5 mr-1.5" />
@@ -150,6 +175,8 @@ export default function Dashboard() {
                 <TableHead className="w-16">Trip</TableHead>
                 <TableHead>Vehicle</TableHead>
                 <TableHead>Driver</TableHead>
+                <TableHead>Origin</TableHead>
+                <TableHead>Destination</TableHead>
                 <TableHead className="text-right">Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -159,6 +186,8 @@ export default function Dashboard() {
                   <TableCell className="font-medium">{idx + 1}</TableCell>
                   <TableCell>{getVehicleName(trip.vehicleId)}</TableCell>
                   <TableCell>{getDriverName(trip.driverId)}</TableCell>
+                  <TableCell>{trip.origin}</TableCell>
+                  <TableCell>{trip.destination}</TableCell>
                   <TableCell className="text-right">
                     <Badge variant={statusColor(trip.status)}>{trip.status}</Badge>
                   </TableCell>
@@ -166,7 +195,7 @@ export default function Dashboard() {
               ))}
               {filteredTrips.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
+                  <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
                     No trips found
                   </TableCell>
                 </TableRow>
@@ -179,7 +208,7 @@ export default function Dashboard() {
   );
 }
 
-function KpiCard({ icon: Icon, label, value }: { icon: any; label: string; value: string | number }) {
+function KpiCard({ icon: Icon, label, value, subtext }: { icon: any; label: string; value: string | number; subtext?: string }) {
   return (
     <Card>
       <CardContent className="p-5 flex items-center gap-4">
@@ -189,6 +218,7 @@ function KpiCard({ icon: Icon, label, value }: { icon: any; label: string; value
         <div>
           <p className="text-sm text-muted-foreground">{label}</p>
           <p className="text-2xl font-bold">{value}</p>
+          {subtext && <p className="text-xs text-muted-foreground">{subtext}</p>}
         </div>
       </CardContent>
     </Card>

@@ -8,17 +8,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { AlertTriangle, Plus, Search, SlidersHorizontal, ArrowUpDown, Group } from "lucide-react";
+import { AlertTriangle, Plus, Search, SlidersHorizontal, ArrowUpDown, Group, Lock, ChevronDown, UserCheck, UserX, ShieldAlert } from "lucide-react";
+import { RoleGuard } from "@/components/auth/RoleGuard";
+import { StatusPill } from "@/components/ui-custom/StatusPill";
+import { useAuth } from "@/contexts/AuthContext";
+import { canSuspendDriver, canEditDriverCompliance } from "@/lib/role-permissions";
 import type { Driver, DriverStatus } from "@/types/fleet";
-
-const statusColor: Record<DriverStatus, string> = {
-  "On Duty": "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
-  "Off Duty": "bg-muted text-muted-foreground border-border",
-  Suspended: "bg-destructive/20 text-destructive border-destructive/30",
-};
 
 export default function DriversPage() {
   const { drivers, addDriver, updateDriver } = useFleet();
+  const { user } = useAuth();
 
   const [search, setSearch] = useState("");
   const [groupBy, setGroupBy] = useState("none");
@@ -28,10 +27,13 @@ export default function DriversPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState<Omit<Driver, "id">>({
     name: "", email: "", phone: "", licenseNumber: "", licenseExpiry: "",
-    status: "Off Duty", safetyScore: 80, tripsCompleted: 0, totalTrips: 0, complaints: 0,
+    status: "On Duty", safetyScore: 80, tripsCompleted: 0, totalTrips: 0, complaints: 0,
   });
 
   const isExpired = (date: string) => new Date(date) < new Date();
+
+  // Who can change status?
+  const canChangeStatus = canSuspendDriver(user?.role ?? null) || canEditDriverCompliance(user?.role ?? null);
 
   const filtered = useMemo(() => {
     let data = [...drivers];
@@ -71,15 +73,26 @@ export default function DriversPage() {
     setDialogOpen(false);
     setForm({
       name: "", email: "", phone: "", licenseNumber: "", licenseExpiry: "",
-      status: "Off Duty", safetyScore: 80, tripsCompleted: 0, totalTrips: 0, complaints: 0,
+      status: "On Duty", safetyScore: 80, tripsCompleted: 0, totalTrips: 0, complaints: 0,
     });
   };
+
+  const handleStatusChange = (driverId: string, newStatus: DriverStatus) => {
+    updateDriver(driverId, { status: newStatus });
+  };
+
+  // Status options with icons and styles
+  const statusOptions: { value: DriverStatus; label: string; icon: React.ReactNode; className: string }[] = [
+    { value: "On Duty", label: "On Duty", icon: <UserCheck className="h-4 w-4 text-green-500" />, className: "text-green-600 dark:text-green-400" },
+    { value: "Off Duty", label: "Off Duty", icon: <UserX className="h-4 w-4 text-yellow-500" />, className: "text-yellow-600 dark:text-yellow-400" },
+    { value: "Suspended", label: "Suspend", icon: <ShieldAlert className="h-4 w-4 text-red-500" />, className: "text-red-600 dark:text-red-400" },
+  ];
 
   return (
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-col gap-3">
-        <h1 className="text-2xl font-bold">Driver Performance & Safety Profiles</h1>
+        <h1 className="text-2xl font-bold">Driver Performance &amp; Safety Profiles</h1>
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -131,9 +144,17 @@ export default function DriversPage() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Button onClick={() => setDialogOpen(true)} className="gap-1.5">
-            <Plus className="h-4 w-4" />Add Driver
-          </Button>
+          <RoleGuard allowedRoles={['Safety Officer', 'Fleet Manager']}>
+            <Button onClick={() => setDialogOpen(true)} className="gap-1.5">
+              <Plus className="h-4 w-4" />Add Driver
+            </Button>
+          </RoleGuard>
+        </div>
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 flex items-start gap-2">
+          <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="text-sm">
+            <span className="font-medium">Safety Lock:</span> If a driver&apos;s license is expired, the system automatically removes them from the Dispatcher assignment list. They cannot be assigned to new trips until the license is renewed.
+          </div>
         </div>
       </div>
 
@@ -150,6 +171,7 @@ export default function DriversPage() {
               <TableHead>Safety Score</TableHead>
               <TableHead>Complaints</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -159,7 +181,7 @@ export default function DriversPage() {
               return (
                 <TableRow key={d.id}>
                   <TableCell className="text-muted-foreground">{idx + 1}</TableCell>
-                  <TableCell className="font-medium">{d.name}</TableCell>
+                  <TableCell className="font-medium">{d.name || "Unnamed Driver"}</TableCell>
                   <TableCell className="font-mono">{d.licenseNumber}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1">
@@ -171,7 +193,36 @@ export default function DriversPage() {
                   <TableCell>{d.safetyScore}%</TableCell>
                   <TableCell>{d.complaints}</TableCell>
                   <TableCell>
-                    <Badge className={statusColor[d.status]}>{d.status}</Badge>
+                    <StatusPill status={d.status} />
+                  </TableCell>
+                  <TableCell>
+                    {canChangeStatus ? (
+                      /* Fleet Manager & Safety Officer: dropdown to change status */
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="outline" size="sm" className="gap-1 h-8 px-2">
+                            Change Status <ChevronDown className="h-3 w-3" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {statusOptions
+                            .filter((opt) => opt.value !== d.status) // hide current status
+                            .map((opt) => (
+                              <DropdownMenuItem
+                                key={opt.value}
+                                onClick={() => handleStatusChange(d.id, opt.value)}
+                                className={`gap-2 ${opt.className}`}
+                              >
+                                {opt.icon}
+                                Set {opt.label}
+                              </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : (
+                      /* Dispatcher & Financial Analyst: read-only */
+                      <span className="text-xs text-muted-foreground italic">Read Only</span>
+                    )}
                   </TableCell>
                 </TableRow>
               );
@@ -208,6 +259,19 @@ export default function DriversPage() {
             <div className="space-y-2">
               <Label>Safety Score</Label>
               <Input type="number" min="0" max="100" value={form.safetyScore} onChange={(e) => setForm({ ...form, safetyScore: Number(e.target.value) })} />
+            </div>
+            <div className="space-y-2">
+              <Label>Status</Label>
+              <Select value={form.status} onValueChange={(v: DriverStatus) => setForm({ ...form, status: v })}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="On Duty">On Duty</SelectItem>
+                  <SelectItem value="Off Duty">Off Duty</SelectItem>
+                  <SelectItem value="Suspended">Suspended</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
           <DialogFooter>

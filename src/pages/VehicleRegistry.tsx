@@ -9,17 +9,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Plus, Pencil, Trash2, Search, SlidersHorizontal, ArrowUpDown, Group } from "lucide-react";
+import { RoleGuard } from "@/components/auth/RoleGuard";
+import { StatusPill } from "@/components/ui-custom/StatusPill";
 import type { Vehicle, VehicleStatus, VehicleType } from "@/types/fleet";
 
-const statusVariant: Record<VehicleStatus, "default" | "secondary" | "destructive" | "outline"> = {
-  Available: "default",
-  "On Trip": "secondary",
-  "In Shop": "outline",
-  Retired: "destructive",
-};
+// Status colors managed by StatusPill component
 
 const emptyVehicle: Omit<Vehicle, "id"> = {
-  name: "", model: "", licensePlate: "", type: "Truck", maxLoad: "" as any, odometer: "" as any, status: "Available", region: "",
+  name: "New Vehicle", model: "", licensePlate: "", type: "Truck", maxLoad: "" as any, odometer: "" as any, status: "Available", region: "",
 };
 
 export default function VehicleRegistry() {
@@ -113,9 +110,11 @@ export default function VehicleRegistry() {
             </DropdownMenu>
           </div>
         </div>
-        <div className="flex justify-end">
-          <Button onClick={openAdd}><Plus className="h-4 w-4 mr-1" />New Vehicle</Button>
-        </div>
+        <RoleGuard allowedRoles={['Fleet Manager']}>
+          <div className="flex justify-end">
+            <Button onClick={openAdd}><Plus className="h-4 w-4 mr-1" />New Vehicle</Button>
+          </div>
+        </RoleGuard>
       </div>
 
       {/* Vehicle Table */}
@@ -142,12 +141,17 @@ export default function VehicleRegistry() {
                 <TableCell>{v.type}</TableCell>
                 <TableCell>{v.maxLoad.toLocaleString()} kg</TableCell>
                 <TableCell>{v.odometer.toLocaleString()} km</TableCell>
-                <TableCell><Badge variant={statusVariant[v.status]}>{v.status}</Badge></TableCell>
+                <TableCell><StatusPill status={v.status} /></TableCell>
                 <TableCell>
-                  <div className="flex gap-1">
-                    <Button size="icon" variant="ghost" onClick={() => openEdit(v)}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" onClick={() => deleteVehicle(v.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                  </div>
+                  <RoleGuard allowedRoles={['Fleet Manager']}>
+                    <div className="flex gap-1">
+                      <Button size="icon" variant="ghost" onClick={() => openEdit(v)}><Pencil className="h-4 w-4" /></Button>
+                      <Button size="icon" variant="ghost" onClick={() => deleteVehicle(v.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    </div>
+                  </RoleGuard>
+                  <RoleGuard allowedRoles={['Dispatcher', 'Safety Officer', 'Financial Analyst']}>
+                    <span className="text-xs text-muted-foreground italic">Read Only</span>
+                  </RoleGuard>
                 </TableCell>
               </TableRow>
             ))}
@@ -160,6 +164,10 @@ export default function VehicleRegistry() {
         <DialogContent>
           <DialogHeader><DialogTitle>{editing ? "Edit Vehicle" : "New Vehicle Registration"}</DialogTitle></DialogHeader>
           <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Vehicle Name (e.g., Truck 01):</Label>
+              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
             <div className="space-y-2">
               <Label>License Plate:</Label>
               <Input value={form.licensePlate} onChange={(e) => setForm({ ...form, licensePlate: e.target.value })} />

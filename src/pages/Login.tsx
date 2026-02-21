@@ -11,7 +11,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Truck } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-const roles: AppRole[] = ["manager", "dispatcher", "safety_officer", "financial_analyst"];
+const roles: AppRole[] = ["Fleet Manager", "Dispatcher", "Safety Officer", "Financial Analyst"];
 
 export default function LoginPage() {
   const { signIn, signUp } = useAuth();
@@ -22,7 +22,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [role, setRole] = useState<AppRole>("manager");
+  const [role, setRole] = useState<AppRole>("Fleet Manager");
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -70,14 +70,21 @@ export default function LoginPage() {
               <form onSubmit={handleLogin} className="space-y-4 pt-2">
                 <div className="space-y-2">
                   <Label htmlFor="login-email">Email</Label>
-                  <Input id="login-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                  <Input id="login-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="login-password">Password</Label>
                   <Input id="login-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                  <a
+                    href="#"
+                    onClick={(e) => { e.preventDefault(); toast({ title: "Forgot Password", description: "Contact your administrator to reset your password." }); }}
+                    className="text-xs text-muted-foreground hover:text-primary"
+                  >
+                    Forgot Password?
+                  </a>
                 </div>
                 <Button type="submit" className="w-full" disabled={loading}>
-                  {loading ? "Signing in…" : "Sign In"}
+                  {loading ? "Signing in…" : "Login"}
                 </Button>
               </form>
             </TabsContent>
@@ -108,7 +115,7 @@ export default function LoginPage() {
                   </Select>
                 </div>
                 <Button type="submit" className="w-full" disabled={loading}>
-                  {loading ? "Creating account…" : "Create Account"}
+                  {loading ? "Creating account…" : "Register"}
                 </Button>
               </form>
             </TabsContent>

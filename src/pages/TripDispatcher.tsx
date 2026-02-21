@@ -9,19 +9,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Plus, Search, SlidersHorizontal, ArrowUpDown, AlertCircle } from "lucide-react";
+import { RoleGuard } from "@/components/auth/RoleGuard";
+import { StatusPill } from "@/components/ui-custom/StatusPill";
 import type { Trip, TripStatus } from "@/types/fleet";
 
-const statusVariant: Record<TripStatus, "default" | "secondary" | "destructive" | "outline"> = {
-  Draft: "outline",
-  Dispatched: "default",
-  Completed: "secondary",
-  Cancelled: "destructive",
-};
+// Status colors managed by StatusPill component
 
 type SortKey = "origin" | "destination" | "status" | "cargoWeight";
 
 export default function TripDispatcher() {
-  const { trips, addTrip, updateTrip, vehicles, drivers } = useFleet();
+  const { trips, createTripAndDispatch, updateTrip, dispatchTrip, completeTrip, vehicles, drivers } = useFleet();
 
   // Search, filter, sort
   const [search, setSearch] = useState("");
@@ -41,11 +38,10 @@ export default function TripDispatcher() {
   const [estimatedFuelCost, setEstimatedFuelCost] = useState<number | "">("");
   const [error, setError] = useState("");
 
-  const availableVehicles = vehicles.filter((v) => v.status === "Available");
-  const availableDrivers = drivers.filter((d) => {
-    const isLicenseValid = new Date(d.licenseExpiry) > new Date();
-    return d.status === "On Duty" && isLicenseValid;
-  });
+  const availableVehicles = (vehicles || []).filter((v) => v.status === "Available");
+  const availableDrivers = (drivers || []).filter(
+    (d) => d.status !== "Suspended" && new Date(d.licenseExpiry) >= new Date()
+  );
 
   const selectedVehicle = vehicles.find((v) => v.id === vehicleId);
 
@@ -106,7 +102,7 @@ export default function TripDispatcher() {
     setDialogOpen(true);
   };
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     setError("");
     if (!vehicleId || !driverId || !origin || !destination) {
       setError("All fields are required");
@@ -117,29 +113,30 @@ export default function TripDispatcher() {
       setError(`Cargo weight exceeds vehicle capacity of ${selectedVehicle.maxLoad} kg`);
       return;
     }
-    addTrip({
+    const ok = await createTripAndDispatch({
       vehicleId,
       driverId,
       origin,
       destination,
       cargoWeight: weight,
       estimatedFuelCost: Number(estimatedFuelCost) || 0,
-      status: "Dispatched",
+      status: "Draft",
       createdAt: new Date().toISOString(),
-      dispatchedAt: new Date().toISOString(),
     });
-    setDialogOpen(false);
-    resetForm();
+    if (ok) {
+      setDialogOpen(false);
+      resetForm();
+    }
   };
 
   const advanceStatus = (trip: Trip) => {
-    const flow: Record<string, TripStatus> = { Draft: "Dispatched", Dispatched: "Completed" };
-    const next = flow[trip.status];
-    if (next) {
-      const update: Partial<Trip> = { status: next };
-      if (next === "Dispatched") update.dispatchedAt = new Date().toISOString();
-      if (next === "Completed") update.completedAt = new Date().toISOString();
-      updateTrip(trip.id, update);
+    if (trip.status === "Draft") {
+      dispatchTrip(trip.id);
+    } else if (trip.status === "Dispatched") {
+      const odo = prompt("Enter final odometer reading (km):");
+      if (odo) {
+        completeTrip(trip.id, Number(odo));
+      }
     }
   };
 
@@ -187,9 +184,11 @@ export default function TripDispatcher() {
             </DropdownMenu>
           </div>
         </div>
-        <div className="flex justify-end">
-          <Button onClick={openAdd}><Plus className="h-4 w-4 mr-1" />New Trip</Button>
-        </div>
+        <RoleGuard allowedRoles={['Dispatcher']}>
+          <div className="flex justify-end">
+            <Button onClick={openAdd}><Plus className="h-4 w-4 mr-1" />New Trip</Button>
+          </div>
+        </RoleGuard>
       </div>
 
       {/* Trips Table */}
@@ -212,22 +211,25 @@ export default function TripDispatcher() {
                 <TableCell className="font-medium">{getVehicleName(trip.vehicleId)}</TableCell>
                 <TableCell>{trip.origin}</TableCell>
                 <TableCell>{trip.destination}</TableCell>
+                <TableCell><StatusPill status={trip.status} /></TableCell>
                 <TableCell>
-                  <Badge variant={statusVariant[trip.status]}>{trip.status}</Badge>
-                </TableCell>
-                <TableCell>
-                  <div className="flex gap-1">
-                    {(trip.status === "Draft" || trip.status === "Dispatched") && (
-                      <Button size="sm" variant="outline" onClick={() => advanceStatus(trip)}>
-                        {trip.status === "Draft" ? "Dispatch" : "Complete"}
-                      </Button>
-                    )}
-                    {trip.status === "Draft" && (
-                      <Button size="sm" variant="ghost" onClick={() => updateTrip(trip.id, { status: "Cancelled" })}>
-                        Cancel
-                      </Button>
-                    )}
-                  </div>
+                  <RoleGuard allowedRoles={['Dispatcher', 'Fleet Manager']}>
+                    <div className="flex gap-1">
+                      {(trip.status === "Draft" || trip.status === "Dispatched") && (
+                        <Button size="sm" variant="outline" onClick={() => advanceStatus(trip)}>
+                          {trip.status === "Draft" ? "Dispatch" : "Complete"}
+                        </Button>
+                      )}
+                      {trip.status === "Draft" && (
+                        <Button size="sm" variant="ghost" onClick={() => updateTrip(trip.id, { status: "Cancelled" })}>
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  </RoleGuard>
+                  <RoleGuard allowedRoles={['Safety Officer', 'Financial Analyst']}>
+                    <span className="text-xs text-muted-foreground italic">Read Only</span>
+                  </RoleGuard>
                 </TableCell>
               </TableRow>
             ))}
@@ -284,7 +286,7 @@ export default function TripDispatcher() {
                 </SelectTrigger>
                 <SelectContent>
                   {availableDrivers.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                    <SelectItem key={d.id} value={d.id}>{d.name || "Unnamed Driver"}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -310,7 +312,7 @@ export default function TripDispatcher() {
           {error && <p className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleCreate}>Confirm & Dispatch</Button>
+            <Button onClick={handleCreate}>Confirm & Dispatch Trip</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
